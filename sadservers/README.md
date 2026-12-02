@@ -1,0 +1,18 @@
+# 🛠️ SadServers Troubleshooting Notes
+
+Kumpulan dokumentasi *Incident Post-Mortem* dari skenario troubleshooting Linux di [SadServers](https://sadservers.com).
+
+## 📋 Daftar Skenario yang Sudah Diselesaikan
+
+| No | Skenario | Level | Fokus Masalah | File Laporan |
+|---|---|---|---|---|
+| 01 | **Bergen** (*Port already in use*) | Easy | Konflik port antara binary `/home/admin/standalone` dan `django.service`, error privileged port `< 1024`, serta sinkronisasi `proxy_pass` Nginx (`502 Bad Gateway`) | [01-bergen-port-conflict.md](./01-bergen-port-conflict.md) |
+
+---
+
+## 🧭 Alur Standar Investigasi yang Digunakan
+1. **Cek Gejala:** Jalankan aplikasi/endpoint yang bermasalah dan catat error persisnya.
+2. **Audit Port & Proses:** `sudo ss -tulpn` untuk memetakan port *listening* dan PID pemiliknya.
+3. **Cek Service & Log:** `sudo systemctl status <service>` dan `sudo journalctl -xeu <service>`.
+4. **Validasi Konfigurasi Sebelum Reload:** `sudo nginx -t`, `sudo systemctl daemon-reload`.
+5. **Verifikasi End-to-End:** Uji semua kriteria keberhasilan setelah perbaikan.
