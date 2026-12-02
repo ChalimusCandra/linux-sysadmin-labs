@@ -15,6 +15,7 @@ Studi kasus perbaikan server Linux rusak (*break-fix*) beserta analisis gejala, 
 | # | Skenario | Level | Topik Utama | Laporan |
 |---|---|---|---|---|
 | 01 | **Bergen** — *Port already in use* | Easy | `systemd`, `ss -tulpn`, Privileged Ports (`< 1024`), Nginx `proxy_pass` (`502`) | [01-bergen-port-conflict.md](./sadservers/01-bergen-port-conflict.md) |
+| 02 | **Saint John** — *What is writing to this log file?* | Easy | `ps aux`, `tail -f`, `kill` (`SIGTERM` vs `SIGKILL`), `lsof`/`fuser`, `truncate` | [02-saint-john-rogue-process.md](./sadservers/02-saint-john-rogue-process.md) |
 
 ---
 

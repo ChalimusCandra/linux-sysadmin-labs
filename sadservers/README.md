@@ -7,6 +7,7 @@ Kumpulan dokumentasi *Incident Post-Mortem* dari skenario troubleshooting Linux 
 | No | Skenario | Level | Fokus Masalah | File Laporan |
 |---|---|---|---|---|
 | 01 | **Bergen** (*Port already in use*) | Easy | Konflik port antara binary `/home/admin/standalone` dan `django.service`, error privileged port `< 1024`, serta sinkronisasi `proxy_pass` Nginx (`502 Bad Gateway`) | [01-bergen-port-conflict.md](./01-bergen-port-conflict.md) |
+| 02 | **Saint John** (*What is writing to this log file?*) | Easy | Mengidentifikasi proses *rogue* (`badlog.py`) yang menulis ke `/var/log/bad.log`, menghentikan PID dengan `kill` (`SIGTERM`), serta investigasi via `lsof`/`fuser` dan manajemen *open file descriptor* (`truncate`) | [02-saint-john-rogue-process.md](./02-saint-john-rogue-process.md) |
 
 ---
 
