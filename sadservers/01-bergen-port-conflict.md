@@ -11,7 +11,7 @@
 
 ## 1. Ringkasan Insiden (Incident Summary)
 
-Pada skenario **Bergen**, terdapat aplikasi binary `/home/admin/standalone` yang gagal berjalan karena port yang dibutuhkannya sedang dipakai oleh service lain.
+Pada skenario **Bergen**, terdapat aplikasi binary `/home/admin/standalone` yang gagal berjalan karena port `8000` yang dibutuhkannya sedang dipakai oleh service lain.
 
 **Batasan & Kriteria Keberhasilan:**
 1. Dilarang memodifikasi binary `/home/admin/standalone`.
@@ -22,72 +22,67 @@ Pada skenario **Bergen**, terdapat aplikasi binary `/home/admin/standalone` yang
 
 ## 2. Investigasi Awal (Investigation)
 
-Langkah pertama yang dilakukan adalah memeriksa isi direktori `/home/admin/`, port yang sedang *listening* di server, serta konfigurasi unit `systemd` dan Nginx:
+### A. Cek Isi Direktori, Gejala Error, dan Port *Listening*
+Langkah pertama adalah memeriksa isi direktori `/home/admin/`, menjalankan `./standalone` untuk melihat error persisnya, lalu memetakan port yang sedang *listening* beserta PID proses pemiliknya:
 
 ```bash
 ls -l
+./standalone
 sudo ss -tulpn
-ls -la /etc/systemd/system/
-sudo grep -rn "proxy_pass" /etc/nginx/
 ```
+
+![Hasil ls -l, error address already in use pada ./standalone, dan output ss -tulpn](./images/verifikasi-awal.png)
 
 **Temuan:**
 - Di `/home/admin/` terdapat `README.txt`, `agent/`, `django_app/`, dan binary `standalone`.
-- Terdapat unit service `django.service` (`Django Hello SadServers`) di `/etc/systemd/system/django.service`.
-- **Nginx** mendengarkan port `80` dan berperan sebagai **Reverse Proxy** (`proxy_pass`) menuju backend `django.service`.
-- Port yang dipakai oleh `django.service` bentrok dengan port yang dibutuhkan oleh `/home/admin/standalone`.
+- Menjalankan `./standalone` menghasilkan error: `listen tcp4 0.0.0.0:8000: bind: address already in use`.
+- Output `sudo ss -tulpn` menunjukkan port `0.0.0.0:8000` sedang dipakai oleh proses `python3` (PID `925`), sedangkan port `80` (`0.0.0.0:80` dan `[::]:80`) dilayani oleh `nginx`.
 
----
-
-## 3. Tantangan & Jebakan Saat Troubleshooting
-
-### A. `django.service` Crash-Loop saat Dipindah ke Port `800`
-Saat mencoba memindahkan port `django.service` ke port `800` pada `/etc/systemd/system/django.service`, service gagal menyala dan terjebak dalam status *activating (auto-restart)* dengan `status=1/FAILURE`:
+### B. Identifikasi Service Pemilik Port `8000`
+Periksa unit service `django.service` untuk memastikan service yang menjalankan proses `python3` pada port `8000`:
 
 ```bash
 sudo systemctl status django.service
 ```
 
-![Status django.service gagal pada port 800](./images/01-django-crash-loop.jpg)
+![Status awal django.service berjalan pada port 8000](./images/detail-django-service.png)
 
-**Analisis:**
-Di Linux, rentang port **`1–1023`** adalah **Privileged Ports** (*Well-Known Ports*) yang hanya boleh dibuka oleh user `root` (atau proses dengan capability `CAP_NET_BIND_SERVICE`). Karena `django.service` berjalan sebagai user non-root, kernel menolak membuka port `800` sehingga `python3 manage.py runserver 0.0.0.0:800` keluar dengan `(code=exited, status=1/FAILURE)`.
+**Temuan:**
+- Unit `/etc/systemd/system/django.service` (`Django Hello SadServers (dev runserver)`) aktif menjalankan `/usr/bin/python3 manage.py runserver 0.0.0.0:8000` (PID `755` dan `925`).
 
----
-
-### B. Nginx Mengembalikan `502 Bad Gateway`
-Ketika port bentrok dibebaskan sehingga `/home/admin/standalone` sudah bisa mencetak `OK`, pengujian ke endpoint utama port `80` justru menampilkan error `502 Bad Gateway` dari Nginx:
+### C. Cek Konfigurasi Reverse Proxy Nginx
+Cari konfigurasi `proxy_pass` di `/etc/nginx` untuk mengetahui bagaimana Nginx meneruskan trafik port `80` ke backend Django:
 
 ```bash
-curl http://localhost:80
-./standalone
+sudo grep -rn "proxy_pass" /etc/nginx
 ```
 
-![Nginx mengembalikan 502 Bad Gateway sementara standalone sudah OK](./images/02-nginx-502.jpg)
+![Pencarian konfigurasi proxy_pass pada Nginx](./images/cari-file-proxy_pass.png)
 
-**Analisis:**
-Status `502 Bad Gateway` menandakan bahwa **Nginx di port `80` tetap hidup**, namun gagal meneruskan request ke backend `django.service`—karena `django.service` belum berjalan di port baru atau baris `proxy_pass` di konfigurasi Nginx masih menunjuk ke port lama.
-
----
-
-## 4. Akar Masalah (Root Cause)
-
-1. Terjadi **port conflict** antara backend `django.service` dan binary `/home/admin/standalone`.
-2. Percobaan memindahkan `django.service` ke port `800` gagal karena port `< 1024` memerlukan hak akses `root` (*privileged port*).
-3. Konfigurasi `proxy_pass` pada Nginx belum disinkronkan dengan port baru milik `django.service`.
+**Temuan:**
+- File `/etc/nginx/sites-available/bergen` (baris `7`) meneruskan request ke backend dengan direktif `proxy_pass http://127.0.0.1:8000;`.
 
 ---
 
-## 5. Solusi & Verifikasi (Resolution & Verification)
+## 3. Akar Masalah (Root Cause)
+
+1. Terjadi **port conflict** pada port `8000` antara backend `django.service` (`python3 manage.py runserver 0.0.0.0:8000`) dan binary `/home/admin/standalone` yang membutuhkan port yang sama.
+2. Konfigurasi Reverse Proxy Nginx di `/etc/nginx/sites-available/bergen` masih mengarah ke `http://127.0.0.1:8000`, sehingga pemindahan port `django.service` harus diikuti dengan sinkronisasi `proxy_pass` agar layanan web di port `80` tetap berjalan.
+
+---
+
+## 4. Solusi & Verifikasi (Resolution & Verification)
 
 ### Langkah 1: Pindahkan `django.service` ke Port Non-Privileged (`>= 1024`)
-Edit `/etc/systemd/system/django.service` dan ubah port pada `ExecStart` ke port aman di atas `1024` yang tidak bentrok (contoh: `8001`):
+Edit `/etc/systemd/system/django.service` (misalnya menggunakan `sudo nano /etc/systemd/system/django.service`) dan ubah port pada `ExecStart` ke port aman di atas `1024` yang tidak bentrok, yaitu `8001`:
 
 ```ini
 ExecStart=/usr/bin/python3 manage.py runserver 0.0.0.0:8001
 ```
 
-Muat ulang unit file `systemd`, restart service, dan pastikan statusnya `active (running)`:
+![Perubahan port pada /etc/systemd/system/django.service menjadi 8001](./images/perubahan-port-django.png)
+
+Muat ulang unit file `systemd`, restart service, dan pastikan statusnya `active (running)` di port `8001`:
 
 ```bash
 sudo systemctl daemon-reload
@@ -95,14 +90,18 @@ sudo systemctl restart django.service
 sudo systemctl status django.service
 ```
 
+![Status django.service setelah daemon-reload dan restart pada port 8001](./images/restart-django.png)
+
 ### Langkah 2: Sinkronkan Reverse Proxy Nginx
-Edit file konfigurasi Nginx yang ditemukan lewat `sudo grep -rn "proxy_pass" /etc/nginx/` agar mengarah ke port baru backend (`8001`):
+Edit `/etc/nginx/sites-available/bergen` agar `proxy_pass` mengarah ke port baru backend (`8001`):
 
 ```nginx
 proxy_pass http://127.0.0.1:8001;
 ```
 
-Validasi sintaks konfigurasi sebelum reload Nginx:
+![Perubahan proxy_pass pada /etc/nginx/sites-available/bergen ke port 8001](./images/ubah-proxy_pass-nginx.png)
+
+Validasi sintaks konfigurasi sebelum me-reload Nginx:
 
 ```bash
 sudo nginx -t
@@ -116,11 +115,46 @@ Uji kedua komponen untuk memastikan tidak ada lagi bentrok port dan web utama be
 ./standalone
 # Output: OK
 
-curl http://localhost:80
+curl localhost:80
 # Output: hello SadServers
 ```
 
-![Verifikasi standalone menghasilkan OK](./images/03-verifikasi-berhasil.jpg)
+![Verifikasi akhir standalone menghasilkan OK dan curl localhost:80 menghasilkan hello SadServers](./images/verifikasi-hasil-akhir.png)
+
+Pengujian melalui tombol **Check My Solution** di SadServers mengonfirmasi skenario berhasil diselesaikan:
+
+![Konfirmasi solusi benar pada SadServers](./images/selesai.png)
+
+---
+
+## 5. Troubleshoot / Kesalahan Umum
+
+### A. `django.service` Crash-Loop saat Dipindah ke Port `< 1024` (Contoh: Port `800`)
+Saat mencoba memindahkan port `django.service` ke port `800` pada `/etc/systemd/system/django.service`, service gagal menyala dan terjebak dalam status *activating (auto-restart)* dengan `status=1/FAILURE`:
+
+```bash
+sudo systemctl status django.service
+```
+
+![Status django.service gagal pada port 800](./images/01-django-crash-loop.jpg)
+
+**Analisis & Solusi:**
+Di Linux, rentang port **`1–1023`** adalah **Privileged Ports** (*Well-Known Ports*) yang hanya boleh dibuka oleh user `root` (atau proses dengan capability `CAP_NET_BIND_SERVICE`). Karena `django.service` berjalan sebagai `User=admin` (non-root), kernel menolak membuka port `800` sehingga `python3 manage.py runserver 0.0.0.0:800` keluar dengan `(code=exited, status=1/FAILURE)`. Gunakan port non-privileged (`>= 1024`), misalnya `8001`.
+
+---
+
+### B. Nginx Mengembalikan `502 Bad Gateway`
+Ketika port `8000` dibebaskan sehingga `/home/admin/standalone` sudah bisa mencetak `OK`, pengujian ke endpoint utama port `80` justru menampilkan error `502 Bad Gateway` dari Nginx:
+
+```bash
+curl http://localhost:80
+./standalone
+```
+
+![Nginx mengembalikan 502 Bad Gateway sementara standalone sudah OK](./images/02-nginx-502.jpg)
+
+**Analisis & Solusi:**
+Status `502 Bad Gateway` menandakan bahwa **Nginx di port `80` tetap hidup**, namun gagal meneruskan request ke backend `django.service`—karena `django.service` belum aktif di port baru atau baris `proxy_pass` pada `/etc/nginx/sites-available/bergen` masih menunjuk ke port lama (`8000`). Pastikan `django.service` berstatus `active (running)` di port `8001`, perbarui `proxy_pass http://127.0.0.1:8001;`, lalu jalankan `sudo nginx -t && sudo systemctl reload nginx`.
 
 ---
 
