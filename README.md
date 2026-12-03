@@ -20,7 +20,16 @@ Studi kasus perbaikan server Linux rusak (*break-fix*) beserta analisis gejala, 
 
 ---
 
-### 2. 🛡️ Ubuntu Server Hardening & Home Lab *(Segera Menyusul)*
+### 2. 🌐 iximiuz Labs — Linux Networking & Infrastructure
+Lab praktik *Linux Networking* dan *Container/Infrastructure* dari [labs.iximiuz.com](https://labs.iximiuz.com). Lihat indeks lengkap di [iximiuz_labs/README.md](./iximiuz_labs/README.md).
+
+| # | Judul Lab | Author | Topik Utama | Laporan |
+|---|---|---|---|---|
+| 01 | **Configure Routes to Connect Two Private Networks** | Ivan Velichko | `ip a`, `ip route`, Default Gateway, Static Route, `net.ipv4.ip_forward=1`, Netplan | [01-configure-routes-two-private-networks.md](./iximiuz_labs/01-configure-routes-two-private-networks.md) |
+
+---
+
+### 3. 🛡️ Ubuntu Server Hardening & Home Lab *(Segera Menyusul)*
 - *Akan ditambahkan:* Dokumentasi setup & hardening **Ubuntu Server 24.04 LTS** (Netplan, `systemd`, SSH Key `Ed25519`, `Fail2ban`, Firewall `UFW`, Kernel `sysctl`, dan audit `Lynis`).
 
 ---
